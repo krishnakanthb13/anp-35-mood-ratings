@@ -4,7 +4,7 @@ Amplenote plugin with two actions: a plain mood-ratings report and an AI mood re
 
 > **Report** needs no key and no network — it is your raw ratings as JSON. **AI Report** sends a compact ratings payload to Gemini (only with your explicit per-run consent) and returns structured fields that the plugin itself renders, so the note layout is identical across every model.
 >
-> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md) · **Tests**: [test/mood-ratings.test.md](test/mood-ratings.test.md)
+> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md) · **Code audit**: [ds.md](ds.md) · **Tests**: [test/mood-ratings.test.md](test/mood-ratings.test.md)
 
 | Command | Type | What it does |
 | :--- | :--- | :--- |
@@ -62,7 +62,7 @@ Plain report output:
 
 | Review style option | Output |
 | :--- | :--- |
-| Per-rating list — one brief note per mood entry (default) | A one-sentence overview, then one observation per rating paired back to its date/rating/note |
+| Per-rating list — one brief note per mood entry (default) | A one-sentence overview, then one observation per rating paired back to its date/rating/note by the model-reported index (falling back to response order) |
 | Comprehensive report — summary, trends & takeaways | **Summary**, **Trends**, and **Takeaways** sections |
 | Short paragraph — quick overall summary | A single brief summary paragraph |
 | Detailed paragraph — key trends & takeaways in one paragraph | A single paragraph carrying the full analysis in brief |
@@ -78,7 +78,7 @@ AI Report uses Gemini's native structured output (`responseMimeType: "applicatio
   "summary": "…",
   "trends": ["…"],
   "takeaways": ["…"],
-  "perRating": [{ "observation": "…" }]
+  "perRating": [{ "index": 0, "observation": "…" }]
 }
 ```
 
@@ -119,6 +119,16 @@ gemini-3.5-flash-lite  ──attempt 1──✓  ──▶ success
 - A 45s per-request timeout and a 90s overall deadline bound every run; if every model is exhausted the error names the models tried.
 - Your dropdown choice is tried first, then the Flash Lite backups.
 
+Additional safeguards:
+
+- **Bounded window.** `app.getMoodRatings(from, to)` is called with `to = now`, and the day count is clamped to 3,650 so absurd input cannot create an unbounded payload.
+- **Chunked writes.** Notes longer than ~90k characters are appended in chunks below Amplenote's 100k-per-call insert limit; the concatenated content is unchanged.
+- **Navigation result honored.** `app.navigate` signals rejection by resolving `false`; that is reported as "saved, but could not be opened", never as a completed run.
+- **Consent fails closed.** Only recognized truthy values count as checked, so an unexpected host response can never silently send data.
+- **Validated model selection.** An unrecognized model id falls back to the recommended default instead of being sent to the API.
+- **Scaled output budget.** Per-rating reviews raise the token budget with the number of entries (capped at 8,192) so long windows do not truncate.
+- **Safety filtering trade-off.** Every request uses Gemini safety settings at `BLOCK_LOW_AND_ABOVE`. That can block a review of mood notes that mention self-harm — arguably where a review matters most — but the setting is left unchanged as the safety-appropriate default; the plain **Report** flow is unaffected either way.
+
 ## Gemini models
 
 Model IDs below are the real API values, with the free-tier limits from the original `models.md`. Models marked **Legacy** are retired or scheduled for shutdown — they stay documented here but are **hidden from the in-plugin picker**, since selecting one would only fail at request time.
@@ -139,7 +149,7 @@ Model IDs below are the real API values, with the free-tier limits from the orig
 anp-35-mood-ratings/
 ├── mood-ratings.js            # Entry: 2 appOption actions (Report, AI Report)
 ├── lib/
-│   ├── constants.js           # Settings key, tag, model catalog, prompts, JSON schema, mode resolver
+│   ├── constants.js           # Settings key, tag, model catalog, prompts, JSON schema, selection validators
 │   ├── api/
 │   │   ├── index.js           # Barrel
 │   │   ├── amplenote.js       # app.* wrappers (incl. getMoodRatings), API-key guard, alertFailure
@@ -152,10 +162,13 @@ anp-35-mood-ratings/
 │   │   └── markdown.js        # Plain report, AI review rendering, provenance footer
 │   └── features/
 │       ├── moodReport.js      # Report flow (plain JSON note)
-│       └── aiMoodReview.js    # AI Report flow (consent gate → Gemini → review note)
-├── test/                      # 172 Jest tests (11 suites)
+│       ├── aiMoodReview.js    # AI Report flow (consent gate → Gemini → review note)
+│       └── reportNote.js      # Shared create → insert → rollback note writer
+├── package.json               # Per-plugin test/build scripts
+├── LICENSE                    # GNU GPLv3 (matches package.json)
+├── test/                      # 206 Jest tests (11 suites)
 └── build/
-    └── mood-ratings.compiled.js  # Production IIFE bundle (31,789 bytes)
+    └── mood-ratings.compiled.js  # Production IIFE bundle (34,616 bytes)
 ```
 
 ## Development
@@ -165,7 +178,9 @@ node esbuild.js 35                                                        # Rebu
 $env:NODE_OPTIONS="--experimental-vm-modules"; node node_modules/jest/bin/jest.js "anp-35-mood-ratings/test" --verbose   # Run tests
 ```
 
-172 tests across 11 suites, 100% pass rate. Reports are checked in alongside the tests:
+From this folder, `npm test` and `npm run build` wrap the same commands via `package.json`.
+
+206 tests across 11 suites, 100% pass rate. Reports are checked in alongside the tests:
 
 | File | Contents |
 | :--- | :--- |
