@@ -14,7 +14,7 @@ function createMockApp(overrides = {}) {
     deleteNote: jest.fn().mockResolvedValue(true),
     navigate: jest.fn().mockResolvedValue(true),
     context: { setStatus: jest.fn() },
-    ...overrides
+    ...overrides,
   };
 }
 

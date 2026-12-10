@@ -4,7 +4,7 @@ import { DEFAULT_GEMINI_MODEL } from "../lib/constants.js";
 
 const RATINGS = [
   { timestamp: 1735776000, rating: 2, note: "personal journal text", uuid: "u-new" },
-  { timestamp: 1735689600, rating: -1, note: "rough morning", uuid: "u-old" }
+  { timestamp: 1735689600, rating: -1, note: "rough morning", uuid: "u-old" },
 ];
 
 function createMockApp(overrides = {}) {
@@ -18,7 +18,7 @@ function createMockApp(overrides = {}) {
     deleteNote: jest.fn().mockResolvedValue(true),
     navigate: jest.fn().mockResolvedValue(true),
     context: { setStatus: jest.fn() },
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -27,7 +27,7 @@ function mockGeminiJson(payload) {
     ok: true,
     status: 200,
     headers: { get: () => null },
-    json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] })
+    json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }),
   });
 }
 
@@ -36,7 +36,7 @@ const COMPREHENSIVE_FIELDS = {
   summary: "A mixed week.",
   trends: ["Mornings improved."],
   takeaways: ["Keep the sleep routine."],
-  perRating: []
+  perRating: [],
 };
 
 describe("runAiMoodReview", () => {
@@ -56,7 +56,12 @@ describe("runAiMoodReview", () => {
       expect(labels).toContain("Also include my mood note text (personal — gives the AI more context)");
       expect(options.inputs[2].label).toBe("Review style");
       expect(options.inputs[2].value).toBe("perRating");
-      expect(options.inputs[2].options.map((o) => o.value)).toEqual(["perRating", "comprehensive", "simple", "comprehensiveSimple"]);
+      expect(options.inputs[2].options.map((o) => o.value)).toEqual([
+        "perRating",
+        "comprehensive",
+        "simple",
+        "comprehensiveSimple",
+      ]);
       const modelValues = options.inputs[0].options.map((o) => o.value);
       expect(modelValues).not.toContain("gemini-2.5-flash-lite");
       expect(modelValues).toContain(DEFAULT_GEMINI_MODEL);
@@ -88,7 +93,7 @@ describe("runAiMoodReview", () => {
     await runAiMoodReview(app);
 
     expect(app.alert).toHaveBeenLastCalledWith("Operation has been cancelled. Tata! Bye Bye! Cya!", {
-      preface: "Mood Ratings"
+      preface: "Mood Ratings",
     });
     expect(app.getMoodRatings).not.toHaveBeenCalled();
   });
@@ -108,7 +113,7 @@ describe("runAiMoodReview — Regression (security fix: consent gate + minimizat
     await runAiMoodReview(app);
 
     expect(app.alert).toHaveBeenLastCalledWith("Operation cancelled. Your mood ratings were not sent to Gemini.", {
-      preface: "Mood Ratings"
+      preface: "Mood Ratings",
     });
     expect(app.getMoodRatings).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
@@ -245,7 +250,7 @@ describe("runAiMoodReview — Error Handling", () => {
       ok: false,
       status: 401,
       headers: { get: () => null },
-      json: async () => ({ error: { message: "API key expired" } })
+      json: async () => ({ error: { message: "API key expired" } }),
     });
     const app = createMockApp();
 
@@ -279,5 +284,118 @@ describe("runAiMoodReview — Error Handling", () => {
 
     expect(app.insertNoteContent).toHaveBeenCalled();
     expect(app.alert.mock.calls.at(-1)[0]).toContain("Review saved, but the note could not be opened.");
+  });
+});
+
+describe("runAiMoodReview — Regression (audit fixes)", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it("fails closed when the consent value is an unrecognized string", async () => {
+    global.fetch = jest.fn();
+    const app = createMockApp();
+    app.prompt.mockResolvedValue([
+      DEFAULT_GEMINI_MODEL,
+      "10",
+      "simple",
+      "I agree to send my mood ratings to Google Gemini (required)",
+      false,
+    ]);
+
+    await runAiMoodReview(app);
+
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("were not sent to Gemini");
+    expect(app.getMoodRatings).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("requires per-rating observations in per-rating mode even when a summary exists", async () => {
+    global.fetch = mockGeminiJson({ summary: "Has a summary", trends: [], takeaways: [], perRating: [] });
+    const app = createMockApp();
+    app.prompt.mockResolvedValue([DEFAULT_GEMINI_MODEL, "10", "perRating", true, false]);
+
+    await runAiMoodReview(app);
+
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("Mood ratings review failed.");
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("empty mood review");
+    expect(app.createNote).not.toHaveBeenCalled();
+  });
+
+  it("accepts per-rating mode when observations exist but the summary is empty", async () => {
+    global.fetch = mockGeminiJson({
+      summary: "",
+      trends: [],
+      takeaways: [],
+      perRating: [
+        { index: 0, observation: "First" },
+        { index: 1, observation: "Second" },
+      ],
+    });
+    const app = createMockApp();
+    app.prompt.mockResolvedValue([DEFAULT_GEMINI_MODEL, "10", "perRating", true, false]);
+
+    await runAiMoodReview(app);
+
+    expect(app.createNote).toHaveBeenCalled();
+    expect(app.insertNoteContent.mock.calls[0][1]).toContain("First");
+  });
+
+  it("falls back to the default model when the host returns an unexpected id", async () => {
+    global.fetch = mockGeminiJson(SIMPLE_FIELDS);
+    const app = createMockApp();
+    app.prompt.mockResolvedValue(["totally-bogus-model", "10", "simple", true, false]);
+
+    await runAiMoodReview(app);
+
+    const url = global.fetch.mock.calls[0][0];
+    expect(url).toContain(`${DEFAULT_GEMINI_MODEL}:generateContent`);
+    expect(url).not.toContain("totally-bogus-model");
+  });
+
+  it("scales the output-token budget for per-rating reviews", async () => {
+    const many = Array.from({ length: 40 }, (_, index) => ({
+      timestamp: 1735689600 + index,
+      rating: 1,
+      note: "",
+      uuid: `u-${index}`,
+    }));
+    global.fetch = mockGeminiJson({
+      summary: "ok",
+      trends: [],
+      takeaways: [],
+      perRating: [{ index: 0, observation: "ok" }],
+    });
+    const app = createMockApp({ getMoodRatings: jest.fn().mockResolvedValue(many) });
+    app.prompt.mockResolvedValue([DEFAULT_GEMINI_MODEL, "10", "perRating", true, false]);
+
+    await runAiMoodReview(app);
+
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body.generationConfig.maxOutputTokens).toBeGreaterThan(4096);
+    expect(body.generationConfig.maxOutputTokens).toBeLessThanOrEqual(8192);
+  });
+
+  it("passes a bounded window (from and to) to getMoodRatings", async () => {
+    global.fetch = mockGeminiJson(SIMPLE_FIELDS);
+    const app = createMockApp();
+
+    await runAiMoodReview(app);
+
+    const [from, to] = app.getMoodRatings.mock.calls[0];
+    expect(to).toBeGreaterThan(from);
+    expect(Math.abs(to - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(2);
+  });
+
+  it("reports a navigation rejected with false as saved, not completed", async () => {
+    global.fetch = mockGeminiJson(SIMPLE_FIELDS);
+    const app = createMockApp({ navigate: jest.fn().mockResolvedValue(false) });
+
+    await runAiMoodReview(app);
+
+    expect(app.insertNoteContent).toHaveBeenCalled();
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("Review saved, but the note could not be opened.");
+    expect(app.alert.mock.calls.at(-1)[0]).not.toContain("Operation has been Completed");
   });
 });

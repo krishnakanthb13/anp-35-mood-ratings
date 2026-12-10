@@ -14,7 +14,7 @@ function createMockApp(overrides = {}) {
     deleteNote: jest.fn().mockResolvedValue(true),
     navigate: jest.fn().mockResolvedValue(true),
     context: { setStatus: jest.fn() },
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -46,6 +46,16 @@ describe("runMoodReport — Happy Path", () => {
 
     expect(app.navigate).toHaveBeenCalledWith("https://www.amplenote.com/notes/note-uuid");
     expect(app.alert).not.toHaveBeenCalled();
+  });
+
+  it("passes a bounded window (from and to) to getMoodRatings (regression)", async () => {
+    const app = createMockApp();
+
+    await runMoodReport(app);
+
+    const [from, to] = app.getMoodRatings.mock.calls[0];
+    expect(to).toBeGreaterThan(from);
+    expect(Math.abs(to - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(2);
   });
 
   it("accepts a single primitive prompt answer", async () => {
@@ -125,6 +135,20 @@ describe("runMoodReport — Error Handling", () => {
     expect(app.navigate).not.toHaveBeenCalled();
   });
 
+  it("clears the saving status before alerting on insert failure (regression)", async () => {
+    const app = createMockApp();
+    app.insertNoteContent.mockRejectedValue(new Error("write failed"));
+
+    await runMoodReport(app);
+
+    const alertOrder = app.alert.mock.invocationCallOrder.at(-1);
+    const clearedBeforeAlert = app.context.setStatus.mock.calls.some(
+      (call, index) => call[0] === "" && app.context.setStatus.mock.invocationCallOrder[index] < alertOrder,
+    );
+    expect(clearedBeforeAlert).toBe(true);
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("Could not write the report into the new note (note-uuid).");
+  });
+
   it("reports a creation failure distinctly without cleanup", async () => {
     const app = createMockApp({ createNote: jest.fn().mockRejectedValue(new Error("quota")) });
 
@@ -137,6 +161,15 @@ describe("runMoodReport — Error Handling", () => {
 
   it("reports navigation failure as saved-but-not-opened", async () => {
     const app = createMockApp({ navigate: jest.fn().mockRejectedValue(new Error("offline")) });
+
+    await runMoodReport(app);
+
+    expect(app.insertNoteContent).toHaveBeenCalled();
+    expect(app.alert.mock.calls.at(-1)[0]).toContain("Report saved, but the note could not be opened.");
+  });
+
+  it("reports a navigation rejected with false as saved-but-not-opened (regression)", async () => {
+    const app = createMockApp({ navigate: jest.fn().mockResolvedValue(false) });
 
     await runMoodReport(app);
 
