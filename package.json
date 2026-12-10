@@ -1,6 +1,6 @@
 {
   "name": "anp-35-mood-ratings",
-  "version": "0.0.1",
+  "version": "0.0.16",
   "description": "Mood Ratings - Amplenote plugin for plain mood-ratings reports and AI mood reviews powered by Gemini.",
   "main": "mood-ratings.js",
   "type": "module",

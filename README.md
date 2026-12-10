@@ -1,10 +1,10 @@
-# anp-35-mood-ratings
+# Mood Ratings Plugin
 
-Amplenote plugin with two actions: a plain mood-ratings report and an AI mood review, both written to timestamped notes under `-reports/-mood-ratings`.
+Amplenote plugin (`anp-35-mood-ratings`) with two actions: a plain mood-ratings report and an AI mood review, both written to timestamped notes under `-reports/-mood-ratings`.
 
 > **Report** needs no key and no network — it is your raw ratings as JSON. **AI Report** sends a compact ratings payload to Gemini (only with your explicit per-run consent) and returns structured fields that the plugin itself renders, so the note layout is identical across every model.
 >
-> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md) · **Code audit**: [ds.md](ds.md) · **Tests**: [test/mood-ratings.test.md](test/mood-ratings.test.md)
+> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md) · **Code audit**: [ds.md](ds.md) · **Video walkthrough**: [YouTube](https://youtu.be/F-4vfo9sGeA) · **Tests**: [test/mood-ratings.test.md](test/mood-ratings.test.md)
 
 | Command | Type | What it does |
 | :--- | :--- | :--- |
@@ -36,6 +36,8 @@ Plain report output:
 
 ## Install
 
+Install from the [Amplenote Plugin Marketplace](https://www.amplenote.com/plugins/v7Xbc4NRfu2FerMmqMYNjPXa), or install manually:
+
 1. Create a note named **Mood Ratings Plugin**.
 2. Add a metadata table at the top of the note:
 
@@ -45,10 +47,10 @@ Plain report output:
    | `description` | Mood ratings report and AI review |
    | `setting` | Gemini API Key |
 
-3. Add a single JavaScript code block and paste [`build/mood-ratings.compiled.js`](build/mood-ratings.compiled.js) into it.
+3. Add a single JavaScript code block (type `javascript`) and paste [`build/mood-ratings.compiled.js`](build/mood-ratings.compiled.js) into it.
 4. Enable the plugin under **Account Settings → Plugins**, then find **Report** / **AI Report** via Quick Search.
 
-## How the prompts work
+## Usage — How the prompts work
 
 **Report** asks one question — `Number of Days Prior too?` (default 10). Blank or non-numeric answers fall back to 10 rather than producing an invalid date window. Cancelling is silent. An empty window still writes a report containing `[]`.
 
@@ -143,7 +145,7 @@ Model IDs below are the real API values, with the free-tier limits from the orig
 | Gemini 3.6 Flash | `gemini-3.6-flash` | 5 RPM / 20 RPD | Legacy — shutdown Jan 28, 2027 |
 | Gemini 2.5 Flash Lite | `gemini-2.5-flash-lite` | 10 RPM / 20 RPD | Legacy — retired |
 
-## Structure
+## Technical details — Structure
 
 ```
 anp-35-mood-ratings/
