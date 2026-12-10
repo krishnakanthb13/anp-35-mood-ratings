@@ -8,7 +8,7 @@ import {
   generateStructuredFields,
   isRetryable,
   parseRetryAfter,
-  warrantsModelFallback
+  warrantsModelFallback,
 } from "../lib/api/gemini.js";
 import { MOOD_REVIEW_FIELDS, MOOD_REVIEW_SCHEMA } from "../lib/constants.js";
 
@@ -20,7 +20,7 @@ function mockFetch(body, { status = 200, url } = {}) {
     status,
     url,
     headers: { get: () => null },
-    json: async () => body
+    json: async () => body,
   });
 }
 
@@ -91,10 +91,10 @@ describe("extractText — Happy Path / Edge Cases", () => {
       candidates: [
         {
           content: {
-            parts: [{ text: "Hel" }, { text: "IGNORED", thought: true }, { text: "lo" }, { nope: 1 }, { text: 5 }]
-          }
-        }
-      ]
+            parts: [{ text: "Hel" }, { text: "IGNORED", thought: true }, { text: "lo" }, { nope: 1 }, { text: 5 }],
+          },
+        },
+      ],
     };
     expect(extractText(data)).toBe("Hello");
   });
@@ -114,7 +114,9 @@ describe("describeError — Happy Path / Error Handling", () => {
 
   it("maps rate limiting and safety blocks to actionable messages", () => {
     expect(describeError(429, {})).toMatch(/rate limit/);
-    expect(describeError(200, { promptFeedback: { blockReason: "SAFETY" } })).toMatch(/blocked this request \(SAFETY\)/);
+    expect(describeError(200, { promptFeedback: { blockReason: "SAFETY" } })).toMatch(
+      /blocked this request \(SAFETY\)/,
+    );
   });
 
   it("sanitizes and caps upstream error text (regression)", () => {
@@ -137,7 +139,7 @@ describe("generateContent — Happy Path", () => {
 
   it("returns the joined candidate text", async () => {
     global.fetch = mockFetch({
-      candidates: [{ content: { parts: [{ text: "Hel" }, { text: "lo" }] } }]
+      candidates: [{ content: { parts: [{ text: "Hel" }, { text: "lo" }] } }],
     });
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).resolves.toBe("Hello");
   });
@@ -148,11 +150,12 @@ describe("generateContent — Happy Path", () => {
       apiKey: "secret-test",
       model: "gemini-3.1-flash-lite",
       prompt: "p",
-      responseSchema: MOOD_REVIEW_SCHEMA
+      responseSchema: MOOD_REVIEW_SCHEMA,
     });
     const [url, options] = global.fetch.mock.calls[0];
     expect(url).toContain("/models/gemini-3.1-flash-lite:generateContent");
     expect(options.headers["x-goog-api-key"]).toBe("secret-test");
+    expect(options.headers.Accept).toBe("application/json");
     const body = JSON.parse(options.body);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
     expect(body.generationConfig.responseSchema).toEqual(MOOD_REVIEW_SCHEMA);
@@ -178,7 +181,7 @@ describe("generateContent — Error Handling", () => {
   it("throws a 401 GeminiError when no API key is configured", async () => {
     await expect(generateContent({ apiKey: "", model: "m1", prompt: "p" })).rejects.toMatchObject({
       name: "GeminiError",
-      status: 401
+      status: 401,
     });
   });
 
@@ -186,7 +189,7 @@ describe("generateContent — Error Handling", () => {
     global.fetch = mockFetch({ error: { message: "API key expired" } }, { status: 403 });
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toMatchObject({
       name: "GeminiError",
-      status: 403
+      status: 403,
     });
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(/rejected the API key/);
   });
@@ -208,13 +211,35 @@ describe("generateContent — Error Handling", () => {
     global.fetch = jest.fn().mockRejectedValue(new Error("socket hang up"));
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toMatchObject({ status: 0 });
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(
-      /Could not reach Gemini: socket hang up/
+      /Could not reach Gemini: socket hang up/,
     );
   });
 
   it("rejects a redirect chain that downgraded off HTTPS (regression)", async () => {
     global.fetch = mockFetch(textBody("hi"), { url: "http://generativelanguage.googleapis.com/v1beta/models/m1" });
-    await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(/insecure \(non-HTTPS\) URL/);
+    await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(
+      /insecure \(non-HTTPS\) URL/,
+    );
+  });
+
+  it("rejects a redirect that left the Gemini host (regression)", async () => {
+    global.fetch = mockFetch(textBody("hi"), { url: "https://evil.example/v1beta/models/m1" });
+    await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(/unexpected host/);
+  });
+
+  it("reports an unreadable success body distinctly from an empty answer (regression)", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      url: "https://generativelanguage.googleapis.com/v1beta/models/m1",
+      headers: { get: () => null },
+      json: async () => {
+        throw new SyntaxError("Unexpected token <");
+      },
+    });
+    await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p" })).rejects.toThrow(
+      /response body that was not valid JSON/,
+    );
   });
 
   it("aborts with a 504 when Gemini does not respond in time", async () => {
@@ -226,11 +251,11 @@ describe("generateContent — Error Handling", () => {
             err.name = "AbortError";
             reject(err);
           });
-        })
+        }),
     );
     await expect(generateContent({ apiKey: "k", model: "m1", prompt: "p", timeoutMs: 20 })).rejects.toMatchObject({
       name: "GeminiError",
-      status: 504
+      status: 504,
     });
   });
 
@@ -250,7 +275,12 @@ describe("generateContentWithRetry — Happy Path", () => {
     const onModelUsed = jest.fn();
     global.fetch = jest.fn(async (url) => {
       if (url.includes("model-one")) {
-        return { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { message: "high demand" } }) };
+        return {
+          ok: false,
+          status: 503,
+          headers: { get: () => null },
+          json: async () => ({ error: { message: "high demand" } }),
+        };
       }
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => textBody("from two") };
     });
@@ -260,7 +290,7 @@ describe("generateContentWithRetry — Happy Path", () => {
       models: ["model-one", "model-two"],
       prompt: "p",
       retryDelayMs: 1,
-      onModelUsed
+      onModelUsed,
     });
 
     expect(result).toBe("from two");
@@ -271,11 +301,16 @@ describe("generateContentWithRetry — Happy Path", () => {
   it("moves to the next model immediately on a 404", async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValueOnce({ ok: false, status: 404, headers: { get: () => null }, json: async () => ({ error: { message: "not found" } }) })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        headers: { get: () => null },
+        json: async () => ({ error: { message: "not found" } }),
+      })
       .mockResolvedValueOnce({ ok: true, status: 200, headers: { get: () => null }, json: async () => textBody("ok") });
 
     await expect(
-      generateContentWithRetry({ apiKey: "k", models: ["gone", "here"], prompt: "p", retryDelayMs: 1 })
+      generateContentWithRetry({ apiKey: "k", models: ["gone", "here"], prompt: "p", retryDelayMs: 1 }),
     ).resolves.toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
@@ -290,7 +325,7 @@ describe("generateContentWithRetry — Error Handling", () => {
   it("throws immediately on hard failures without retrying", async () => {
     global.fetch = mockFetch({ error: { message: "bad key" } }, { status: 401 });
     await expect(
-      generateContentWithRetry({ apiKey: "k", models: ["m1", "m2"], prompt: "p", retryDelayMs: 1 })
+      generateContentWithRetry({ apiKey: "k", models: ["m1", "m2"], prompt: "p", retryDelayMs: 1 }),
     ).rejects.toMatchObject({ status: 401 });
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
@@ -298,12 +333,35 @@ describe("generateContentWithRetry — Error Handling", () => {
   it("annotates the final error with every model tried when all fail", async () => {
     global.fetch = mockFetch({ error: { message: "high demand" } }, { status: 503 });
     await expect(
-      generateContentWithRetry({ apiKey: "k", models: ["model-one", "model-two"], prompt: "p", retryDelayMs: 1 })
+      generateContentWithRetry({ apiKey: "k", models: ["model-one", "model-two"], prompt: "p", retryDelayMs: 1 }),
     ).rejects.toThrow(/\(Tried: model-one, model-two\./);
   });
 
+  it("does not claim overload when the last error was something else (regression)", async () => {
+    global.fetch = mockFetch({ error: { message: "high demand" } }, { status: 503 });
+    const error = await generateContentWithRetry({
+      apiKey: "k",
+      models: ["m1", "m2"],
+      prompt: "p",
+      retryDelayMs: 1,
+    }).catch((err) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain("high demand");
+    expect(error.message).not.toMatch(/overloaded or rate limited/);
+  });
+
+  it("treats a non-positive attempts value as a single attempt (regression)", async () => {
+    global.fetch = mockFetch({ error: { message: "high demand" } }, { status: 503 });
+    await expect(
+      generateContentWithRetry({ apiKey: "k", models: ["m1"], attempts: 0, prompt: "p", retryDelayMs: 1 }),
+    ).rejects.toThrow(/Tried: m1/);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("throws when no models are configured", async () => {
-    await expect(generateContentWithRetry({ apiKey: "k", models: [], prompt: "p" })).rejects.toThrow(/No Gemini models/);
+    await expect(generateContentWithRetry({ apiKey: "k", models: [], prompt: "p" })).rejects.toThrow(
+      /No Gemini models/,
+    );
   });
 });
 
@@ -320,7 +378,7 @@ describe("generateStructuredFields — Happy Path", () => {
     responseSchema: MOOD_REVIEW_SCHEMA,
     requiredField: "summary",
     prompt: "p",
-    retryDelayMs: 1
+    retryDelayMs: 1,
   };
 
   it("normalizes fields: single-line collapse, bare-string lists, nested observations", async () => {
@@ -330,9 +388,9 @@ describe("generateStructuredFields — Happy Path", () => {
           summary: "line1\nline2",
           trends: [" t1 ", "t2"],
           takeaways: "single takeaway",
-          perRating: [{ observation: " ok " }, { observation: "" }, { observation: 123 }, null, { other: 1 }]
-        })
-      )
+          perRating: [{ observation: " ok " }, { observation: "" }, { observation: 123 }, null, { other: 1 }],
+        }),
+      ),
     );
 
     const result = await generateStructuredFields(structuredParams);
@@ -340,13 +398,31 @@ describe("generateStructuredFields — Happy Path", () => {
       summary: "line1 line2",
       trends: ["t1", "t2"],
       takeaways: ["single takeaway"],
-      perRating: [{ observation: "ok" }]
+      perRating: [{ index: 0, observation: "ok" }],
     });
+  });
+
+  it("preserves a model-reported index and falls back to response position (regression)", async () => {
+    global.fetch = mockFetch(
+      textBody(
+        JSON.stringify({
+          summary: "S.",
+          trends: [],
+          takeaways: [],
+          perRating: [{ index: 2, observation: "third" }, { observation: "no index" }],
+        }),
+      ),
+    );
+    const result = await generateStructuredFields(structuredParams);
+    expect(result.perRating).toEqual([
+      { index: 2, observation: "third" },
+      { index: 1, observation: "no index" },
+    ]);
   });
 
   it("strips markdown fences around the JSON before parsing (regression)", async () => {
     global.fetch = mockFetch(
-      textBody("```json\n" + JSON.stringify({ summary: "S.", trends: [], takeaways: [], perRating: [] }) + "\n```")
+      textBody("```json\n" + JSON.stringify({ summary: "S.", trends: [], takeaways: [], perRating: [] }) + "\n```"),
     );
     const result = await generateStructuredFields(structuredParams);
     expect(result.summary).toBe("S.");
@@ -359,9 +435,9 @@ describe("generateStructuredFields — Happy Path", () => {
           summary: "a".repeat(1300),
           trends: ["b".repeat(400)],
           takeaways: [],
-          perRating: [{ observation: "c".repeat(700) }]
-        })
-      )
+          perRating: [{ observation: "c".repeat(700) }],
+        }),
+      ),
     );
     const result = await generateStructuredFields(structuredParams);
     expect(result.summary.length).toBeLessThanOrEqual(1200);
@@ -383,24 +459,28 @@ describe("generateStructuredFields — Error Handling", () => {
     fields: MOOD_REVIEW_FIELDS,
     responseSchema: MOOD_REVIEW_SCHEMA,
     prompt: "p",
-    retryDelayMs: 1
+    retryDelayMs: 1,
   };
 
   it("throws a readable error for non-JSON model output", async () => {
     global.fetch = mockFetch(textBody("not json at all"));
-    await expect(generateStructuredFields({ ...structuredParams, requiredField: "summary" })).rejects.toThrow(/not valid JSON/);
+    await expect(generateStructuredFields({ ...structuredParams, requiredField: "summary" })).rejects.toThrow(
+      /not valid JSON/,
+    );
   });
 
   it("throws for JSON that is not an object", async () => {
     global.fetch = mockFetch(textBody('"just a string"'));
     await expect(generateStructuredFields({ ...structuredParams, requiredField: "summary" })).rejects.toThrow(
-      /unexpected response shape/
+      /unexpected response shape/,
     );
   });
 
   it("throws when the required field normalizes to empty", async () => {
     global.fetch = mockFetch(textBody(JSON.stringify({ summary: "   ", trends: [], takeaways: [], perRating: [] })));
-    await expect(generateStructuredFields({ ...structuredParams, requiredField: "summary" })).rejects.toThrow(/empty mood review/);
+    await expect(generateStructuredFields({ ...structuredParams, requiredField: "summary" })).rejects.toThrow(
+      /empty mood review/,
+    );
   });
 
   it("resolves with an empty summary when no field is required", async () => {

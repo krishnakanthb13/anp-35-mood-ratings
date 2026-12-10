@@ -29,10 +29,10 @@ describe("renderAiReview — Happy Path (comprehensive)", () => {
         summary: "A steadier week overall.",
         trends: ["Mornings were better.", "Evenings dipped."],
         takeaways: ["Protect sleep."],
-        perRating: []
+        perRating: [],
       },
       ratings: [FIRST, SECOND],
-      mode: REVIEW_MODES.COMPREHENSIVE
+      mode: REVIEW_MODES.COMPREHENSIVE,
     });
     expect(result).toContain("### Summary\n\nA steadier week overall.");
     expect(result).toContain("### Trends\n\n- Mornings were better.\n- Evenings dipped.");
@@ -45,7 +45,7 @@ describe("renderAiReview — Happy Path (simple/comprehensiveSimple)", () => {
     const result = renderAiReview({
       fields: { summary: "One paragraph summary.", trends: ["ignored"], takeaways: [], perRating: [] },
       ratings: [FIRST],
-      mode: REVIEW_MODES.SIMPLE
+      mode: REVIEW_MODES.SIMPLE,
     });
     expect(result).toBe("One paragraph summary.");
   });
@@ -54,7 +54,7 @@ describe("renderAiReview — Happy Path (simple/comprehensiveSimple)", () => {
     const result = renderAiReview({
       fields: { summary: "Concise but complete.", trends: [], takeaways: [], perRating: [] },
       ratings: [FIRST],
-      mode: REVIEW_MODES.COMPREHENSIVE_SIMPLE
+      mode: REVIEW_MODES.COMPREHENSIVE_SIMPLE,
     });
     expect(result).toBe("Concise but complete.");
   });
@@ -67,15 +67,37 @@ describe("renderAiReview — Happy Path (perRating)", () => {
         summary: "Better week.",
         trends: [],
         takeaways: [],
-        perRating: [{ observation: "Felt great" }, { observation: "Rough morning" }]
+        perRating: [{ observation: "Felt great" }, { observation: "Rough morning" }],
       },
       ratings: [FIRST, SECOND],
-      mode: REVIEW_MODES.PER_RATING
+      mode: REVIEW_MODES.PER_RATING,
     });
     expect(result).toBe(
       "Better week.\n\n" +
         "- **2025-01-02 00:00 · Rating 2** — great: Felt great\n" +
-        "- **2025-01-01 00:00 · Rating -1** — rough day: Rough morning"
+        "- **2025-01-01 00:00 · Rating -1** — rough day: Rough morning",
+    );
+  });
+});
+
+describe("renderAiReview — Happy Path (perRating pairing)", () => {
+  it("pairs observations by their reported index and orders them by it (regression)", () => {
+    const result = renderAiReview({
+      fields: {
+        summary: "",
+        trends: [],
+        takeaways: [],
+        perRating: [
+          { index: 1, observation: "Second obs" },
+          { index: 0, observation: "First obs" },
+        ],
+      },
+      ratings: [FIRST, SECOND],
+      mode: REVIEW_MODES.PER_RATING,
+    });
+    expect(result).toBe(
+      "- **2025-01-02 00:00 · Rating 2** — great: First obs\n" +
+        "- **2025-01-01 00:00 · Rating -1** — rough day: Second obs",
     );
   });
 });
@@ -85,7 +107,7 @@ describe("renderAiReview — Edge Cases", () => {
     const result = renderAiReview({
       fields: { summary: "", trends: [], takeaways: [], perRating: [] },
       ratings: [],
-      mode: REVIEW_MODES.COMPREHENSIVE
+      mode: REVIEW_MODES.COMPREHENSIVE,
     });
     expect(result).toContain("### Summary\n\nNo details returned.");
     expect(result).toContain("### Trends\n\n- No details returned.");
@@ -94,7 +116,11 @@ describe("renderAiReview — Edge Cases", () => {
 
   it("falls back to the placeholder for an empty simple summary", () => {
     expect(
-      renderAiReview({ fields: { summary: "  ", trends: [], takeaways: [], perRating: [] }, ratings: [], mode: REVIEW_MODES.SIMPLE })
+      renderAiReview({
+        fields: { summary: "  ", trends: [], takeaways: [], perRating: [] },
+        ratings: [],
+        mode: REVIEW_MODES.SIMPLE,
+      }),
     ).toBe("No details returned.");
   });
 
@@ -102,7 +128,7 @@ describe("renderAiReview — Edge Cases", () => {
     const result = renderAiReview({
       fields: { summary: "", trends: [], takeaways: [], perRating: [] },
       ratings: [FIRST],
-      mode: REVIEW_MODES.PER_RATING
+      mode: REVIEW_MODES.PER_RATING,
     });
     expect(result).toBe("- No details returned.");
   });
@@ -113,10 +139,10 @@ describe("renderAiReview — Edge Cases", () => {
         summary: "",
         trends: [],
         takeaways: [],
-        perRating: [{ observation: "One" }, { observation: "Two" }]
+        perRating: [{ observation: "One" }, { observation: "Two" }],
       },
       ratings: [FIRST],
-      mode: REVIEW_MODES.PER_RATING
+      mode: REVIEW_MODES.PER_RATING,
     });
     expect(result).toContain("- **Unknown date · Rating ?**: Two");
   });
@@ -125,9 +151,27 @@ describe("renderAiReview — Edge Cases", () => {
     const result = renderAiReview({
       fields: { summary: "S.", trends: [], takeaways: [], perRating: [{ observation: "O" }] },
       ratings: [FIRST],
-      mode: "bogus"
+      mode: "bogus",
     });
     expect(result).toContain("Rating 2");
+  });
+
+  it("falls back to response position for out-of-range indices (regression)", () => {
+    const result = renderAiReview({
+      fields: { summary: "", trends: [], takeaways: [], perRating: [{ index: 99, observation: "O" }] },
+      ratings: [FIRST],
+      mode: REVIEW_MODES.PER_RATING,
+    });
+    expect(result).toContain("2025-01-02 00:00");
+  });
+
+  it("renders an unknown rating label for a non-finite rating (regression)", () => {
+    const result = renderAiReview({
+      fields: { summary: "", trends: [], takeaways: [], perRating: [{ index: 0, observation: "O" }] },
+      ratings: [{ timestamp: 1735776000, rating: NaN, note: "", uuid: "u" }],
+      mode: REVIEW_MODES.PER_RATING,
+    });
+    expect(result).toContain("Rating ?");
   });
 });
 
@@ -136,7 +180,7 @@ describe("renderAiReview — Regression (injection containment)", () => {
     const result = renderAiReview({
       fields: { summary: "# Heading\n- item", trends: [], takeaways: [], perRating: [] },
       ratings: [],
-      mode: REVIEW_MODES.SIMPLE
+      mode: REVIEW_MODES.SIMPLE,
     });
     expect(result).not.toContain("\n");
     expect(result).toContain("\\# Heading");
@@ -146,9 +190,18 @@ describe("renderAiReview — Regression (injection containment)", () => {
     const result = renderAiReview({
       fields: { summary: "", trends: [], takeaways: [], perRating: [{ observation: "ok" }] },
       ratings: [rating(1735776000, 1, "#neg *sad*")],
-      mode: REVIEW_MODES.PER_RATING
+      mode: REVIEW_MODES.PER_RATING,
     });
     expect(result).toContain("\\#neg \\*sad\\*");
+  });
+
+  it("neutralizes a summary that begins with a block marker (regression)", () => {
+    const result = renderAiReview({
+      fields: { summary: "- injected list", trends: [], takeaways: [], perRating: [] },
+      ratings: [],
+      mode: REVIEW_MODES.SIMPLE,
+    });
+    expect(result).toBe("\\- injected list");
   });
 });
 
@@ -159,7 +212,7 @@ describe("buildAiReviewNoteMarkdown — Happy Path", () => {
     numberOfDays: 10,
     reviewStyle: "simple",
     includeNoteText: false,
-    model: "gemini-3.1-flash-lite"
+    model: "gemini-3.1-flash-lite",
   };
 
   it("appends the provenance footer lines in order", () => {
@@ -171,7 +224,7 @@ describe("buildAiReviewNoteMarkdown — Happy Path", () => {
         "> Data Range: For the Last 10 Days.\n" +
         "> Review Style: simple.\n" +
         "> Include Mood Note Text: false.\n" +
-        "> Model: gemini-3.1-flash-lite."
+        "> Model: gemini-3.1-flash-lite.",
     );
   });
 
@@ -183,7 +236,10 @@ describe("buildAiReviewNoteMarkdown — Happy Path", () => {
   });
 
   it("escapes markdown in the model label (fallback annotations)", () => {
-    const result = buildAiReviewNoteMarkdown("B.", { ...base, model: "gemini-3.5-flash-lite (fallback from gemini-4-hydrogen)" });
+    const result = buildAiReviewNoteMarkdown("B.", {
+      ...base,
+      model: "gemini-3.5-flash-lite (fallback from gemini-4-hydrogen)",
+    });
     expect(result).toContain("> Model: gemini-3.5-flash-lite \\(fallback from gemini-4-hydrogen\\).");
   });
 });

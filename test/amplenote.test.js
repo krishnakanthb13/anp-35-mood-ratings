@@ -10,8 +10,10 @@ import {
   openNote,
   prompt,
   requireApiKey,
-  setStatus
+  setStatus,
+  splitContentChunks,
 } from "../lib/api/amplenote.js";
+import { NOTE_CONTENT_CHUNK_SIZE } from "../lib/constants.js";
 
 function createMockApp(overrides = {}) {
   return {
@@ -24,7 +26,7 @@ function createMockApp(overrides = {}) {
     deleteNote: jest.fn().mockResolvedValue(true),
     navigate: jest.fn().mockResolvedValue(true),
     context: { setStatus: jest.fn() },
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -93,6 +95,12 @@ describe("alert / prompt / getMoodRatings / createNote — delegation", () => {
     expect(app.getMoodRatings).toHaveBeenCalledWith(1735689600);
   });
 
+  it("forwards the optional to bound when provided (regression)", async () => {
+    const app = createMockApp();
+    await getMoodRatings(app, 1735689600, 1735776000);
+    expect(app.getMoodRatings).toHaveBeenCalledWith(1735689600, 1735776000);
+  });
+
   it("forwards name and tags to createNote", async () => {
     const app = createMockApp();
     await expect(createNote(app, "Title", ["-reports/-mood-ratings"])).resolves.toBe("note-uuid");
@@ -146,8 +154,8 @@ describe("setStatus — Happy Path / Edge Cases", () => {
       context: {
         setStatus: () => {
           throw new Error("ui gone");
-        }
-      }
+        },
+      },
     });
     expect(() => setStatus(app, "x")).not.toThrow();
   });
@@ -182,5 +190,45 @@ describe("insertNoteContent / deleteNote / openNote — uuid validation (regress
     const app = createMockApp();
     await openNote(app, "a/b c");
     expect(app.navigate).toHaveBeenCalledWith("https://www.amplenote.com/notes/a%2Fb%20c");
+  });
+});
+
+describe("openNote — navigation result (regression)", () => {
+  it("throws when the host rejects navigation with false instead of throwing", async () => {
+    const app = createMockApp({ navigate: jest.fn().mockResolvedValue(false) });
+    await expect(openNote(app, "note-uuid")).rejects.toThrow(/rejected by the host/);
+  });
+
+  it("resolves when the host confirms navigation", async () => {
+    const app = createMockApp({ navigate: jest.fn().mockResolvedValue(true) });
+    await expect(openNote(app, "note-uuid")).resolves.toBeUndefined();
+  });
+});
+
+describe("insertNoteContent — chunking (regression: 100k limit)", () => {
+  it("splits oversized content into multiple appends that concatenate exactly", async () => {
+    const app = createMockApp();
+    const content = "a".repeat(NOTE_CONTENT_CHUNK_SIZE + 25);
+
+    await insertNoteContent(app, "note-uuid", content);
+
+    expect(app.insertNoteContent).toHaveBeenCalledTimes(2);
+    const chunks = app.insertNoteContent.mock.calls.map(([, chunk]) => chunk);
+    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(NOTE_CONTENT_CHUNK_SIZE);
+    expect(chunks.join("")).toBe(content);
+  });
+
+  it("does not split a surrogate pair across chunks", () => {
+    const content = "😀".repeat(10);
+    const chunks = splitContentChunks(content, 5);
+    expect(chunks.every((chunk) => chunk.length <= 5)).toBe(true);
+    expect(chunks.join("")).toBe(content);
+    expect(chunks.join("")).not.toContain("�");
+  });
+
+  it("passes small content through in a single call", async () => {
+    const app = createMockApp();
+    await insertNoteContent(app, "note-uuid", "small");
+    expect(app.insertNoteContent).toHaveBeenCalledTimes(1);
   });
 });
