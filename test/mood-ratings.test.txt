@@ -1,0 +1,39 @@
+Test Report — Mood Ratings (anp-35-mood-ratings)
+==================================================
+
+Metric              Result
+-------------------- ------------------------------
+Total test suites    11 passed
+Total tests          172
+Passed               172
+Failed               0
+Skipped              0
+Confidence Score     9/10
+Regression Coverage  Yes
+
+Suite breakdown (all passing):
+  mood-ratings.test.js     4 tests   — entry point: appOption shape, wiring, e2e plain report, consent gate at entry
+  aiMoodReview.test.js    16 tests   — prompts, consent gate, payload minimization, happy paths, errors, cleanup
+  moodReport.test.js      10 tests   — happy path, cancellation, invalid-days fallback, fetch/create/insert/navigate errors
+  gemini.test.js          36 tests   — retry/fallback, timeouts, error mapping, structured normalization + caps
+  amplenote.test.js       21 tests   — API key handling, alertFailure sanitization, setStatus, uuid validation, delegation
+  security.test.js        20 tests   — sanitizeInline, escapeMarkdownInline, HTTPS guards
+  constants.test.js       15 tests   — model catalog filtering, review-style options/normalization, prompt builder, schema/fields consistency
+  markdown.test.js        16 tests   — plain report, all review modes, fallbacks, injection escaping, footer
+  moodRatings.test.js     12 tests   — sorting, timestamp formatting, AI payload (notes excluded by default)
+  coerce.test.js          17 tests   — toBoolean, prompt-result normalization, days parsing
+  datetime.test.js         5 tests   — stamps, titles, lookback-window math
+
+Regression coverage:
+  - Security fix: consent unchecked sends nothing (ratings not even fetched); note text excluded by default
+  - safeTimeoutMs: invalid zero timeout no longer aborts instantly (gemini)
+  - Upstream error text sanitized/capped in alerts (amplenote, gemini)
+  - HTTPS redirect downgrade rejected (gemini, security)
+  - Model-output single-line collapse + per-field caps (gemini)
+  - Surrogate-pair-safe truncation; markdown block-breakout prevention (security)
+  - uuid validation on insert/delete/open (amplenote)
+  - NaN-safe days parsing with 10-day fallback (moodReport, coerce)
+  - Non-string Gemini API key setting coerced safely (amplenote)
+
+Raw output: mood-ratings.test.log
+Rich report: mood-ratings.test.md
