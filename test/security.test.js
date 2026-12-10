@@ -3,7 +3,7 @@ import {
   assertSecureResponseUrl,
   escapeMarkdownInline,
   sanitizeInline,
-  trimText
+  trimText,
 } from "../lib/utils/security.js";
 
 describe("sanitizeInline — Happy Path", () => {
@@ -60,6 +60,12 @@ describe("sanitizeInline — Error Handling / Regression", () => {
     expect(result).not.toContain("\n");
     expect(result).toContain("# Injected Heading");
   });
+
+  it("never returns more UTF-16 units than the cap, even for astral text (regression)", () => {
+    const result = sanitizeInline("😀".repeat(600), 500);
+    expect(result.length).toBeLessThanOrEqual(500);
+    expect(result.endsWith("…")).toBe(true);
+  });
 });
 
 describe("trimText — Edge Cases", () => {
@@ -80,6 +86,19 @@ describe("escapeMarkdownInline — Happy Path", () => {
   it("collapses newlines so the value cannot start a new block", () => {
     expect(escapeMarkdownInline("line1\nline2")).toBe("line1 line2");
   });
+
+  it("escapes leading block starters so a value cannot become a list or rule (regression)", () => {
+    expect(escapeMarkdownInline("- sneaky item")).toBe("\\- sneaky item");
+    expect(escapeMarkdownInline("+ plus item")).toBe("\\+ plus item");
+    expect(escapeMarkdownInline("= setext")).toBe("\\= setext");
+    expect(escapeMarkdownInline("---")).toBe("\\---");
+    expect(escapeMarkdownInline("1. ordered")).toBe("1\\. ordered");
+    expect(escapeMarkdownInline("2) ordered")).toBe("2\\) ordered");
+  });
+
+  it("escapes a backslash exactly once, not four times (regression)", () => {
+    expect(escapeMarkdownInline("a\\b")).toBe("a\\\\b");
+  });
 });
 
 describe("escapeMarkdownInline — Edge Cases", () => {
@@ -92,7 +111,9 @@ describe("escapeMarkdownInline — Edge Cases", () => {
 
 describe("assertHttpsUrl — Happy Path / Error Handling", () => {
   it("accepts https URLs", () => {
-    expect(() => assertHttpsUrl("https://generativelanguage.googleapis.com/v1beta/models/x:generateContent")).not.toThrow();
+    expect(() =>
+      assertHttpsUrl("https://generativelanguage.googleapis.com/v1beta/models/x:generateContent"),
+    ).not.toThrow();
   });
 
   it("rejects http URLs", () => {
@@ -114,11 +135,23 @@ describe("assertSecureResponseUrl — Happy Path / Error Handling", () => {
 
   it("rejects a redirect chain that downgraded to http (regression)", () => {
     expect(() => assertSecureResponseUrl({ url: "http://generativelanguage.googleapis.com/v1beta" })).toThrow(
-      /insecure \(non-HTTPS\) URL/
+      /insecure \(non-HTTPS\) URL/,
     );
   });
 
   it("rejects a malformed final URL", () => {
     expect(() => assertSecureResponseUrl({ url: "ht!tp://%%%" })).toThrow(/malformed URL/);
+  });
+
+  it("rejects a redirect that ended on an unexpected host (regression)", () => {
+    expect(() =>
+      assertSecureResponseUrl({ url: "https://evil.example/v1beta/models/x" }, "generativelanguage.googleapis.com"),
+    ).toThrow(/unexpected host/);
+    expect(() =>
+      assertSecureResponseUrl(
+        { url: "https://generativelanguage.googleapis.com/v1beta/models/x" },
+        "generativelanguage.googleapis.com",
+      ),
+    ).not.toThrow();
   });
 });

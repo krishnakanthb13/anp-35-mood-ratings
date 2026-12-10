@@ -1,4 +1,5 @@
 import { normalizePromptResult, parseNumberOfDays, toBoolean } from "../lib/utils/coerce.js";
+import { MAX_NUMBER_OF_DAYS } from "../lib/constants.js";
 
 describe("toBoolean — Happy Path", () => {
   it("returns booleans unchanged", () => {
@@ -27,14 +28,17 @@ describe("toBoolean — Happy Path", () => {
 });
 
 describe("toBoolean — Edge Cases", () => {
-  it("treats unknown non-empty strings as checked (hosts echoing labels)", () => {
-    expect(toBoolean("I agree to send my mood ratings to Google Gemini (required)")).toBe(true);
+  it("fails closed for unrecognized strings so consent is never assumed (regression)", () => {
+    expect(toBoolean("I agree to send my mood ratings to Google Gemini (required)")).toBe(false);
+    expect(toBoolean("maybe")).toBe(false);
+    expect(toBoolean("unchecked")).toBe(false);
   });
 
-  it("falls back to Boolean() for null, undefined, and objects", () => {
+  it("fails closed for null, undefined, objects, and arrays", () => {
     expect(toBoolean(null)).toBe(false);
     expect(toBoolean(undefined)).toBe(false);
-    expect(toBoolean({})).toBe(true);
+    expect(toBoolean({})).toBe(false);
+    expect(toBoolean([])).toBe(false);
   });
 });
 
@@ -68,6 +72,11 @@ describe("normalizePromptResult — Edge Cases", () => {
     expect(normalizePromptResult("x")).toEqual(["x"]);
     expect(normalizePromptResult({})).toEqual([]);
   });
+
+  it("treats an empty array/object as cancellation when inputs are expected (regression)", () => {
+    expect(normalizePromptResult([], [{ label: "X" }])).toBeNull();
+    expect(normalizePromptResult({}, [{ label: "X" }])).toBeNull();
+  });
 });
 
 describe("parseNumberOfDays — Happy Path", () => {
@@ -95,5 +104,10 @@ describe("parseNumberOfDays — Edge Cases", () => {
 
   it("clamps sub-day positive values up to 1", () => {
     expect(parseNumberOfDays("0.5")).toBe(1);
+  });
+
+  it("clamps absurdly large windows to the maximum (regression)", () => {
+    expect(parseNumberOfDays("999999")).toBe(MAX_NUMBER_OF_DAYS);
+    expect(parseNumberOfDays(1e12)).toBe(MAX_NUMBER_OF_DAYS);
   });
 });

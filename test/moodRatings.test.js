@@ -51,7 +51,7 @@ describe("toAiPayload — Happy Path", () => {
   it("includes sanitized note text only when opted in", () => {
     expect(toAiPayload(ratings, true)).toEqual([
       { rating: 2, note: "great day", date: "2025-01-02 00:00" },
-      { rating: -1, note: "rough", date: "2025-01-01 00:00" }
+      { rating: -1, note: "rough", date: "2025-01-01 00:00" },
     ]);
   });
 });

@@ -10,7 +10,8 @@ import {
   TAG_MOOD_REPORTS,
   buildModelOptions,
   buildMoodReviewPrompt,
-  normalizeReviewMode
+  normalizeModel,
+  normalizeReviewMode,
 } from "../lib/constants.js";
 
 describe("plugin constants — Happy Path", () => {
@@ -43,6 +44,20 @@ describe("buildModelOptions — Happy Path", () => {
     const values = buildModelOptions().map((o) => o.value);
     for (const model of GEMINI_FLASH_LITE_CHAIN) {
       expect(values).toContain(model);
+    }
+  });
+});
+
+describe("normalizeModel — Happy Path / Edge Cases", () => {
+  it("passes selectable model ids through unchanged", () => {
+    for (const option of buildModelOptions()) {
+      expect(normalizeModel(option.value)).toBe(option.value);
+    }
+  });
+
+  it("defaults unexpected or missing selections to the recommended model (regression)", () => {
+    for (const value of ["bogus", "", null, undefined, 42, {}, "gemini-2.5-flash-lite"]) {
+      expect(normalizeModel(value)).toBe(DEFAULT_GEMINI_MODEL);
     }
   });
 });
@@ -87,22 +102,23 @@ describe("buildMoodReviewPrompt — Happy Path", () => {
     }
   });
 
-  it("asks for exactly one observation per rating in per-rating mode", () => {
+  it("asks for exactly one indexed object per rating in per-rating mode", () => {
     const prompt = buildMoodReviewPrompt({ mode: REVIEW_MODES.PER_RATING, ratingsJson, count: 3 });
-    expect(prompt).toContain("exactly 3 observation(s)");
+    expect(prompt).toContain("exactly 3 object(s)");
     expect(prompt).toContain("same order as the input array");
+    expect(prompt).toContain("0-based position");
   });
 });
 
 describe("buildMoodReviewPrompt — Edge Cases", () => {
   it("falls back to the per-rating task for unknown modes", () => {
     const prompt = buildMoodReviewPrompt({ mode: "bogus", ratingsJson: "[]", count: 2 });
-    expect(prompt).toContain("exactly 2 observation(s)");
+    expect(prompt).toContain("exactly 2 object(s)");
   });
 
   it("clamps a missing/invalid count to 0 in the per-rating instruction", () => {
     const prompt = buildMoodReviewPrompt({ mode: REVIEW_MODES.PER_RATING, ratingsJson: "[]", count: NaN });
-    expect(prompt).toContain("exactly 0 observation(s)");
+    expect(prompt).toContain("exactly 0 object(s)");
   });
 });
 
@@ -112,9 +128,10 @@ describe("MOOD_REVIEW_SCHEMA / FIELDS — Happy Path", () => {
     expect(MOOD_REVIEW_SCHEMA.required).toEqual(["summary", "trends", "takeaways", "perRating"]);
   });
 
-  it("declares nested per-rating observations with a required observation string", () => {
+  it("declares nested per-rating observations with a required index and observation string", () => {
     const perRating = MOOD_REVIEW_SCHEMA.properties.perRating;
-    expect(perRating.items.required).toEqual(["observation"]);
+    expect(perRating.items.required).toEqual(["index", "observation"]);
+    expect(perRating.items.properties.index.type).toBe("integer");
     expect(perRating.items.properties.observation.type).toBe("string");
   });
 });
