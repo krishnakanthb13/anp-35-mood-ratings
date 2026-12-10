@@ -1,0 +1,21 @@
+{
+  "name": "anp-35-mood-ratings",
+  "version": "0.0.1",
+  "description": "Mood Ratings - Amplenote plugin for plain mood-ratings reports and AI mood reviews powered by Gemini.",
+  "main": "mood-ratings.js",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix .. run build 35",
+    "test": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js test/"
+  },
+  "keywords": [
+    "amplenote",
+    "plugin",
+    "mood",
+    "ratings",
+    "gemini",
+    "ai"
+  ],
+  "author": "Krishna Kanth B",
+  "license": "GPL-3.0-or-later"
+}
